@@ -55,6 +55,38 @@ service cloud.firestore {
         && d.at == request.time
         && d.uid == request.auth.uid;
     }
+    // Wird points: one per page read, at most one page per 20 seconds since the
+    // last save and 100 a day (UTC day). Only the owner reads them.
+    match /points/{uid} {
+      allow get: if signedAs(uid);
+      allow create: if signedAs(uid) && okPoints(0, 0, null, request.resource.data);
+      allow update: if signedAs(uid)
+        && okPoints(resource.data.pts, resource.data.day == today() ? resource.data.dayPts : 0, resource.data.at, request.resource.data);
+    }
+    function today() { return int(request.time.toMillis() / 86400000); }
+    function okPoints(prev, prevDay, at, d) {
+      let n = d.pts - prev;
+      return d.keys().hasOnly(['pts', 'day', 'dayPts', 'at'])
+        && d.pts is int && n >= 1 && n <= 30
+        && d.day == today() && d.dayPts == prevDay + n && d.dayPts <= 100
+        && d.at == request.time
+        && (at == null || request.time.toMillis() - at.toMillis() >= n * 20000);
+    }
+    // Asking for the 100 EGP: once per 10,000 points (id = uid_0, uid_1, ...),
+    // only with the points saved above. Nobody reads them from the app.
+    match /claims/{id} {
+      allow create: if request.auth != null
+        && id.matches(request.auth.uid + '_[0-9]{1,3}')
+        && okClaim(int(id.split('_')[1]), request.resource.data);
+    }
+    function okClaim(k, d) {
+      let pts = /databases/$(database)/documents/points/$(request.auth.uid);
+      return exists(pts) && get(pts).data.pts >= (k + 1) * 10000
+        && d.keys().hasOnly(['name', 'phone', 'pts', 'at', 'uid'])
+        && d.name is string && d.name.size() >= 2 && d.name.size() <= 60
+        && d.phone is string && d.phone.size() >= 8 && d.phone.size() <= 20
+        && d.pts is int && d.at == request.time && d.uid == request.auth.uid;
+    }
     function okScore(day, uid, d) {
       let p = /databases/$(database)/documents/days/$(day)/runs/$(uid);
       let ran = exists(p);

@@ -360,6 +360,12 @@ html[data-theme="dark"] .m-strip.sf{background:linear-gradient(to bottom,rgba(0,
       <span class="bar" id="wirdBar" hidden><i style="width:0"></i></span>
       <span class="small" id="wirdInfo" hidden></span>
       <div id="wirdBtns" style="display:flex;gap:10px"></div>
+      <div class="stack" id="ptsBox" style="gap:6px;border-top:1px solid var(--line);padding-top:10px" hidden>
+        <div style="display:flex;align-items:center;gap:8px"><b style="flex:1" id="ptsT"></b><span class="small" id="ptsDay"></span></div>
+        <span class="bar"><i id="ptsBar" style="width:0"></i></span>
+        <span class="small" id="ptsX" style="line-height:1.7"></span>
+        <button class="btn" id="ptsClaim" hidden></button>
+      </div>
     </div>
     <div class="card stack" id="supAsk" style="gap:10px" hidden>
       <b style="font-size:16px">طُوبَى مجاني ومن غير إعلانات ♡</b>
@@ -685,6 +691,16 @@ html[data-theme="dark"] .m-strip.sf{background:linear-gradient(to bottom,rgba(0,
     <button class="btn ghost" id="ntfAskLater">بعدين</button>
     <button class="btn ghost" id="ntfAskNonos">Nono's World بيأذّنلي</button>
     <button class="btn ghost" id="ntfAskNo" style="border:0">مش عايز تنبيهات</button>
+  </div>
+</div>
+<div class="fpick rpick" id="ptsSheet" role="dialog" aria-modal="true" aria-labelledby="ptsSheetT" hidden>
+  <div class="rsheet">
+    <h2 id="ptsSheetT" style="margin:0">مبروك! وصلت ١٠٬٠٠٠ نقطة 🎁</h2>
+    <span class="muted" style="line-height:1.8">اكتب اسمك والرقم اللي نبعتلك عليه الـ١٠٠ جنيه، وهنراجع قرايتك ونبعتهالك إن شاء الله.</span>
+    <input id="ptsName" maxlength="60" autocomplete="name" placeholder="اسمك" style="width:100%;box-sizing:border-box;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:inherit;padding:12px;font:inherit">
+    <input id="ptsPhone" maxlength="20" inputmode="tel" autocomplete="tel" placeholder="رقم فودافون كاش أو إنستاباي" style="width:100%;box-sizing:border-box;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:inherit;padding:12px;font:inherit">
+    <button class="btn" id="ptsSend">ابعت الطلب</button>
+    <button class="btn ghost" id="ptsCancel">بعدين</button>
   </div>
 </div>
 <div class="fpick rpick" id="donThx" role="dialog" aria-modal="true" aria-labelledby="donThxT" hidden>
@@ -2823,9 +2839,10 @@ const wirdResched = () => { scheduleWird(); scheduleWirdDesk(); };
 function wirdDone(p) {
   const t = wirdToday();
   if (p.last !== t) p.streak = p.last === t - 1 ? (p.streak || 0) + 1 : 1;
-  p.last = t; p.k++; p.no = null; p.cur = null;
+  p.last = t; p.k++; p.no = null; p.cur = null; const got = p.got || 0; p.got = 0;
+  const gotTxt = got ? LW(` وخدت ${got === 1 ? "نقطة" : got === 2 ? "نقطتين" : ar(got) + (got <= 10 ? " نقاط" : " نقطة")} 🌟`, ` and got ${got} point${got === 1 ? "" : "s"} 🌟`) : "";
   if (p.page > WP) { p.fin = t; toast(LW("مبروك! ختمت القرآن 🎉 تقبّل الله منك", "Congratulations! You finished the Quran 🎉 May Allah accept it from you")); }
-  else toast(p.streak > 1 ? LW(`تقبّل الله منك 🌿 بقالك ${ar(p.streak)} أيام ورا بعض 🔥`, `May Allah accept it 🌿 ${ar(p.streak)} days in a row 🔥`) : LW("تقبّل الله منك 🌿", "May Allah accept it from you 🌿"));
+  else toast((p.streak > 1 ? LW(`خلّصت وردك، تقبّل الله منك 🌿 بقالك ${ar(p.streak)} أيام ورا بعض 🔥`, `Wird done, may Allah accept it 🌿 ${ar(p.streak)} days in a row 🔥`) : LW("خلّصت وردك، تقبّل الله منك 🌿", "Wird done, may Allah accept it from you 🌿")) + gotTxt);
   store.set("khatma", p); renderWird(); wirdResched();
 }
 // ---------- الورد بيتسجّل من القراية نفسها ----------
@@ -2853,10 +2870,72 @@ function wirdTick() {
   wView.ms += dt; if (v.end) wView.end = true;
   if (wView.ms < W_SEC * 1000 || !wView.end) return;
   const cb = wirdCur(p)[1]; p.page++; wView = { pg: p.page, ms: 0, end: false, t: now };
+  p.got = (p.got || 0) + ptsAdd(); renderPts();
   if (p.page > cb) wirdDone(p);
   else { store.set("khatma", p); renderWird(); if (p.page === cb) toast(LW("فاضلك صفحة واحدة في وردك 🌿", "One page left in your wird 🌿")); }
 }
 setInterval(wirdTick, 1000);
+// ---------- نقاط الورد: نقطة لكل صفحة بتتقري في الورد، لحد ١٠٠ نقطة في اليوم، و١٠٬٠٠٠ نقطة = ١٠٠ جنيه ----------
+// النقاط بتتحفظ في Firebase (points/uid)، والقواعد هناك بتمنع إن حد يزوّد أكتر من صفحة كل ٢٠ ثانية أو أكتر من ١٠٠ في اليوم.
+// على الموبايل نسخة منها (wPts) بتعرض الرقم على طول، وpend = صفحات لسه ماوصلتش Firebase.
+const PTS_GOAL = 10000, PTS_DAY = 100, PTS_GAP = 20;
+const ptsToday = () => Math.floor(Date.now() / 864e5);
+function ptsGet() { const x = { pts: 0, day: 0, dayPts: 0, pend: 0, claims: 0, ...(store.get("wPts", null) || {}) }; if (x.day !== ptsToday()) { x.day = ptsToday(); x.dayPts = 0; } return x; }
+function ptsAdd() { // صفحة اتقرت في الورد: نقطة (لو لسه ماوصلش حد اليوم)
+  const x = ptsGet(); if (x.dayPts >= PTS_DAY) return 0;
+  x.pts++; x.dayPts++; x.pend++; store.set("wPts", x); ptsSyncSoon();
+  if (x.dayPts === PTS_DAY) toast(LW("خدت ١٠٠ نقطة النهارده، ده أقصى حد في اليوم 🌟 كمّل قراية، وبكرة نقاط جديدة", "You got 100 points today, the daily maximum 🌟 Keep reading, more points tomorrow"));
+  return 1;
+}
+let ptsT = null, ptsBusy = false;
+function ptsSyncSoon(ms) { clearTimeout(ptsT); ptsT = setTimeout(ptsSync, ms || 5000); }
+async function ptsSync() {
+  if (ptsBusy || !ptsGet().pend || !navigator.onLine) return; ptsBusy = true;
+  try {
+    const fb = await qzWait(qzFire(), 15000), ref = fb.F.doc(fb.db, "points", fb.auth.currentUser.uid);
+    const snap = await qzWait(fb.F.getDocFromServer(ref), 15000), o = snap.exists() ? snap.data() : null;
+    const today = ptsToday(), prev = o ? o.pts : 0, prevDay = o && o.day === today ? o.dayPts : 0;
+    const x = ptsGet(); let n = Math.min(x.pend, 30, PTS_DAY - prevDay);
+    if (o && o.at) n = Math.min(n, Math.floor((Date.now() - o.at.toMillis()) / ((PTS_GAP + 2) * 1000)));
+    if (n > 0) await qzWait(fb.F.setDoc(ref, { pts: prev + n, day: today, dayPts: prevDay + n, at: fb.F.serverTimestamp() }), 15000);
+    // اللي على الموبايل = اللي في Firebase + الصفحات اللي لسه مستنية (لو اليوم اتقفل في Firebase، الزيادة بتتشال)
+    const y = ptsGet(), left = Math.max(0, Math.min(y.pend - n, PTS_DAY - (prevDay + n)));
+    store.set("wPts", { ...y, pts: prev + n + left, dayPts: prevDay + n + left, pend: left });
+    renderPts(); if (left) ptsSyncSoon(60000);
+  } catch (e) { ptsSyncSoon(120000); }
+  ptsBusy = false;
+}
+const fmtN = (n) => { const t = Math.round(n).toLocaleString("en"); return EN_ON ? t : t.replace(/\d/g, (d) => "٠١٢٣٤٥٦٧٨٩"[d]).replace(/,/g, "٬"); };
+function renderPts() {
+  const p = wirdPlan(), x = ptsGet(), box = $("#ptsBox");
+  box.hidden = !p && !x.pts; if (box.hidden) return;
+  const goal = PTS_GOAL * (x.claims + 1), have = x.pts - PTS_GOAL * x.claims;
+  $("#ptsT").textContent = LW(`نقاطك: ${fmtN(Math.max(0, have))} من ${fmtN(PTS_GOAL)} 🌟`, `Your points: ${fmtN(Math.max(0, have))} of ${fmtN(PTS_GOAL)} 🌟`);
+  $("#ptsDay").textContent = LW(`النهارده ${ar(x.dayPts)}/${ar(PTS_DAY)}`, `Today ${x.dayPts}/${PTS_DAY}`);
+  $("#ptsBar").style.width = Math.min(100, Math.max(0, have) / PTS_GOAL * 100).toFixed(1) + "%";
+  $("#ptsX").textContent = LW("كل صفحة تقراها في وردك = نقطة (لحد ١٠٠ في اليوم). اللي يوصل ١٠٬٠٠٠ نقطة ياخد ١٠٠ جنيه 🎁", "Every page of your wird you read = 1 point (up to 100 a day). Reach 10,000 points and get 100 EGP 🎁");
+  const can = x.pts >= goal && !x.pend;
+  $("#ptsClaim").hidden = !can; $("#ptsClaim").textContent = LW("اطلب الـ١٠٠ جنيه 🎁", "Claim your 100 EGP 🎁");
+}
+$("#ptsClaim").addEventListener("click", () => { $("#ptsName").value = store.get("donName", "") && !/^[\d\s+()-]+$/.test(store.get("donName", "")) ? store.get("donName", "") : ""; $("#ptsSheet").hidden = false; });
+$("#ptsCancel").addEventListener("click", () => { $("#ptsSheet").hidden = true; });
+$("#ptsSheet").addEventListener("click", (e) => { if (e.target === $("#ptsSheet")) $("#ptsSheet").hidden = true; });
+$("#ptsSend").addEventListener("click", async () => {
+  const name = $("#ptsName").value.trim().replace(/\s+/g, " "), phone = $("#ptsPhone").value.replace(/[^\d+٠-٩]/g, "");
+  if (name.length < 2) { toast(LW("اكتب اسمك", "Write your name")); return; }
+  if (phone.length < 8) { toast(LW("اكتب الرقم صح", "Write a valid number")); return; }
+  const x = ptsGet(); $("#ptsSend").disabled = true;
+  try {
+    const fb = await qzWait(qzFire(), 15000), uid = fb.auth.currentUser.uid;
+    await qzWait(fb.F.setDoc(fb.F.doc(fb.db, "claims", uid + "_" + x.claims), { name: name.slice(0, 60), phone: phone.slice(0, 20), pts: x.pts, at: fb.F.serverTimestamp(), uid }), 15000);
+    store.set("wPts", { ...ptsGet(), claims: x.claims + 1 }); $("#ptsSheet").hidden = true; renderPts();
+    fetch("https://ntfy.sh/" + FB_TOPIC, { method: "POST", headers: { Title: "Tuba reward", Tags: "gift" }, body: "🎁 حد وصل ١٠٬٠٠٠ نقطة في الورد وطلب الـ١٠٠ جنيه. شوفه في Firebase ← Firestore ← claims" }).catch(() => {});
+    toast(LW("طلبك وصل 🎁 هنراجعه ونبعتلك الفلوس قريب إن شاء الله", "Request received 🎁 We'll review it and send your money soon insha'Allah"));
+  } catch (e) { toast(LW("ماوصلش، اتأكد من النت وجرّب تاني", "Didn't go through, check your internet and try again")); }
+  $("#ptsSend").disabled = false;
+});
+window.addEventListener("online", () => ptsSyncSoon(2000));
+setTimeout(() => { renderPts(); ptsSyncSoon(3000); }, 0);
 function wirdNo() { const p = wirdPlan(); if (!p || p.fin) return; p.no = wirdToday(); store.set("khatma", p); renderWird(); toast(LW("ولا يهمك، وردك مستنيك لما تقدر 🌿", "No worries, your wird will be waiting 🌿")); }
 async function wirdRead() {
   const p = wirdPlan(); if (!p) return;
@@ -2905,7 +2984,7 @@ function renderWird() {
   info.hidden = false; info.textContent = LW(`وصلت لصفحة ${ar(Math.min(p.page, WP))} · خلّصت ${ar(p.k)} من ${ar(p.days)} ورد`, `You're at page ${ar(Math.min(p.page, WP))} · ${ar(p.k)} of ${ar(p.days)} done`) + (st > 1 ? LW(` · 🔥 ${ar(st)} أيام ورا بعض`, ` · 🔥 ${ar(st)} days in a row`) : "")
     + LW(" · كل صفحة بتتسجّل لوحدها لما تقراها في طُوبَى", " · Each page is saved as you read it in Tuba");
   btns.innerHTML = `<button class="btn" id="wirdRead" style="flex:1">${half ? LW(`كمّل من صفحة ${ar(p.page)}`, `Continue from page ${ar(p.page)}`) : done ? LW("اقرأ ورد كمان", "Read another") : LW("اقرأ وردك", "Read your wird")}</button>`;
-  $("#wirdRead").addEventListener("click", wirdRead);
+  $("#wirdRead").addEventListener("click", wirdRead); if (typeof renderPts === "function") renderPts();
   if (!MD && !wirdMDTry) { wirdMDTry = true; loadMData().then(renderWird).catch(() => {}); } // عشان نكتب الورد بيبدأ من أنهي سورة وآية
 }
 function renderWirdSet() {
@@ -3555,7 +3634,7 @@ async function checkUpdate(auto) {
     await c.put(here, mk()); await c.put(new URL("index.html", here).href, mk());
     // وهو بيتفتح أو راجع من الخلفية، ومش بيسمع تلاوة ولا فاتح حاجة: نحدّث لوحده. غير كده نعرض زرار "حدّث"
     let tried = ""; try { tried = sessionStorage.getItem("tuba-upd") || ""; } catch (e) {}
-    const busy = (typeof aOn !== "undefined" && aOn) || !$("#fontPick").hidden || !$("#recPick").hidden || !$("#ntfAsk").hidden || !$("#donThx").hidden || (document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName));
+    const busy = (typeof aOn !== "undefined" && aOn) || !$("#fontPick").hidden || !$("#recPick").hidden || !$("#ntfAsk").hidden || !$("#donThx").hidden || !$("#ptsSheet").hidden || (document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName));
     if (auto && !busy && tried !== v) { try { sessionStorage.setItem("tuba-upd", v); } catch (e) {} location.reload(); return; }
     $("#updBar").hidden = false;
   } catch (e) {}
