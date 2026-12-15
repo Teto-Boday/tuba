@@ -2759,12 +2759,14 @@ const WP = 604, LW = (a, e) => EN_ON ? e : a;
 const WPLANS = [[30, "شهر", "A month", "حوالي جزء في اليوم (٢٠ صفحة)", "About a juz a day (20 pages)"], [60, "شهرين", "Two months", "حوالي ١٠ صفحات في اليوم", "About 10 pages a day"], [120, "٤ شهور", "4 months", "٥ صفحات في اليوم", "5 pages a day"], [365, "سنة", "A year", "صفحة أو اتنين في اليوم", "1 or 2 pages a day"]];
 const wirdPlan = () => store.get("khatma", null);
 const wirdRange = (p) => { const n = Math.max(1, Math.round((WP - p.page + 1) / Math.max(1, p.days - p.k))); return [p.page, Math.min(WP, p.page + n - 1)]; };
+// الورد الحالي ثابت لحد ما يخلص (cur)، والصفحة اللي وقفت عندها (page) بتتحفظ صفحة صفحة وانت بتقرا، فلو قريت نصه تكمّل من نفس المكان
+const wirdCur = (p) => { if (!p.cur || p.page > p.cur[1] || p.page < p.cur[0]) p.cur = wirdRange(p); return p.cur; };
 const wirdToday = () => dayNum(new Date());
 const wirdOn = () => store.get("wirdRemind", true);
 const ayahNotifOn = () => store.get("ayahNotif", true);
 const pagesTxt = (n) => EN_ON ? (n === 1 ? "1 page" : `${ar(n)} pages`) : n === 1 ? "صفحة واحدة" : n === 2 ? "صفحتين" : n <= 10 ? `${ar(n)} صفحات` : `${ar(n)} صفحة`;
 function wirdDesc(p) {
-  const [a, b] = wirdRange(p); let from = "";
+  const b = wirdCur(p)[1], a = Math.min(p.page, b); let from = "";
   if (MD) { const g = MD.ap.indexOf(a); if (g >= 0) { const [s, x] = ayahOf(g); from = LW(`سورة ${QURAN[s][0]} من آية ${ar(x + 1)} · `, `Surah ${tN(QURAN[s][0])} from ayah ${ar(x + 1)} · `); } }
   return from + (a === b ? LW(`صفحة ${ar(a)}`, `page ${ar(a)}`) : LW(`صفحة ${ar(a)} لـ ${ar(b)}`, `pages ${ar(a)}–${ar(b)}`)) + ` (${pagesTxt(b - a + 1)})`;
 }
@@ -2774,7 +2776,7 @@ function wirdEvents(day, noButtons) {
   if (ayahNotifOn()) { const at = new Date(day); at.setHours(9, 0, 0, 0); const y = ayahFor(day); ev.push({ at: at.getTime(), title: LW("آية اليوم 🌿", "Ayah of the day 🌿"), body: `${y.text} (${y.ref})`, kind: "ayah" }); }
   if (p && !p.fin && wirdOn() && !(dn === t && p.last === t)) {
     const at = new Date(day); at.setHours(21, 0, 0, 0); const miss = dn === (p.last ?? p.start) + 3;
-    const tail = noButtons ? LW(" · افتح طُوبَى وعلّم عليه لو قريته", " · Open Tuba and tick it when you've read it") : "";
+    const tail = noButtons ? LW(" · افتح طُوبَى واقراه، وكل صفحة بتتسجّل لوحدها", " · Open Tuba and read it, each page is saved as you read") : "";
     ev.push({ at: at.getTime(), kind: "wird",
       title: miss ? LW("وحشتنا 🤍 قريت وردك النهارده؟", "We miss you 🤍 Did you read your wird today?") : LW("قريت وردك النهارده؟", "Did you read your wird today?"),
       body: (miss ? LW("بقالك ٣ أيام مقريتش وردك، وصفحة واحدة النهارده تفرق 🌿 ", "It's been 3 days. Even one page today makes a difference 🌿 ") : "") + LW("وردك: ", "Your wird: ") + wirdDesc(p) + tail });
@@ -2796,13 +2798,13 @@ async function scheduleWirdNow() {
     let perm = await ln.checkPermissions(); if (perm.display !== "granted") perm = await ln.requestPermissions();
     if (perm.display !== "granted") return;
     try { await ln.createChannel({ id: "wird", name: LW("الورد وآية اليوم", "Wird and ayah of the day"), importance: 4, sound: "default", vibration: true }); } catch (e) {}
-    if (!wirdTypes) { try { await ln.registerActionTypes({ types: [{ id: "wird", actions: [{ id: "yes", title: LW("آه، قريته ✓", "Yes, I read it ✓") }, { id: "no", title: LW("لسه", "Not yet") }] }] }); wirdTypes = true; } catch (e) {} }
+    if (!wirdTypes) { try { await ln.registerActionTypes({ types: [{ id: "wird", actions: [{ id: "read", title: LW("اقرأ وردي 📖", "Read my wird 📖") }, { id: "no", title: LW("لسه", "Not yet") }] }] }); wirdTypes = true; } catch (e) {} }
     await ln.schedule({ notifications: list.map((e, i) => ({ id: 4000 + i, title: e.title, body: e.body, largeBody: e.body, channelId: "wird", extra: { go: "home", wird: e.kind === "wird" ? 1 : 0 }, schedule: { at: new Date(e.at), allowWhileIdle: true }, ...(e.kind === "wird" ? { actionTypeId: "wird" } : {}) })) });
   } catch (e) {}
 }
 try { const ln1 = LN(); if (ln1 && ln1.addListener) ln1.addListener("localNotificationActionPerformed", (a) => {
   const x = a && a.notification && a.notification.extra; if (!x || !x.wird) return;
-  if (a.actionId === "yes") wirdYes(); else if (a.actionId === "no") wirdNo(); else go("home"); }); } catch (e) {}
+  if (a.actionId === "read") wirdRead(); else if (a.actionId === "no") wirdNo(); else go("home"); }); } catch (e) {} // "yes" من تنبيهات قديمة: يفتح بس، مايسجّلش حاجة
 // الويندوز: مؤقتات جوه البرنامج (من غير زراير، فبنقوله يفتح طُوبَى ويعلّم)
 let wDesk = [];
 function scheduleWirdDesk() {
@@ -2817,24 +2819,54 @@ function wirdPushNow() {
   for (let d = 0; d < 3; d++) { const day = new Date(); day.setDate(day.getDate() + d); wirdEvents(day, true).forEach((e) => { if (e.at > now && e.at <= h) ntfyPost(e.title, e.body, e.at).catch(() => {}); }); }
 }
 const wirdResched = () => { scheduleWird(); scheduleWirdDesk(); };
-function wirdYes() {
-  const p = wirdPlan(); if (!p || p.fin) return; const t = wirdToday();
+// خلّص الورد الحالي (بيتنادى لما آخر صفحة فيه تتقري)
+function wirdDone(p) {
+  const t = wirdToday();
   if (p.last !== t) p.streak = p.last === t - 1 ? (p.streak || 0) + 1 : 1;
-  p.last = t; p.page = wirdRange(p)[1] + 1; p.k++; p.no = null;
+  p.last = t; p.k++; p.no = null; p.cur = null;
   if (p.page > WP) { p.fin = t; toast(LW("مبروك! ختمت القرآن 🎉 تقبّل الله منك", "Congratulations! You finished the Quran 🎉 May Allah accept it from you")); }
   else toast(p.streak > 1 ? LW(`تقبّل الله منك 🌿 بقالك ${ar(p.streak)} أيام ورا بعض 🔥`, `May Allah accept it 🌿 ${ar(p.streak)} days in a row 🔥`) : LW("تقبّل الله منك 🌿", "May Allah accept it from you 🌿"));
   store.set("khatma", p); renderWird(); wirdResched();
 }
+// ---------- الورد بيتسجّل من القراية نفسها ----------
+// الصفحة اللي عليها الدور (page) بتتحسب لما تفضل قدامك ٢٥ ثانية على الأقل وانت شايف آخرها (في المصحف: الصفحة نفسها؛
+// في النص: لحد آخر آية فيها). بالترتيب بس: مينفعش تقفز لصفحة قدام أو تقلّب بسرعة وتتحسب.
+const W_SEC = 25;
+let wView = { pg: 0, ms: 0, end: false, t: 0 };
+const wLastG = (pg) => MD.ap.lastIndexOf(pg);
+function wirdSeen(pg) { // الصفحة دي قدامك دلوقتي؟ وشايف آخرها؟
+  if (!MD || document.visibilityState !== "visible" || !$("#s-quran").classList.contains("on")) return null;
+  if (!$("#mRead").hidden) return mPage === pg && !$("#mStage").querySelector(".m-msg") ? { end: true } : null;
+  if ($("#qRead").hidden || curSurah == null) return null;
+  const H = innerHeight, base = MBASE[curSurah]; let on = false, mx = -1;
+  for (const el of $("#rText").querySelectorAll(".aya")) {
+    const r = el.getBoundingClientRect(); if (r.bottom < 60 || r.top > H - 40) continue;
+    const g = base + +el.dataset.a; if (MD.ap[g] === pg) on = true; if (g > mx) mx = g;
+  }
+  return on || (mx >= 0 && MD.ap[mx] > pg && MD.ap[mx] - pg < 2 && wView.pg === pg) ? { end: mx >= wLastG(pg) } : null;
+}
+function wirdTick() {
+  const p = wirdPlan(), now = Date.now(), dt = Math.min(3000, now - (wView.t || now)); wView.t = now;
+  if (!p || p.fin || p.page > WP) return;
+  if (wView.pg !== p.page) wView = { pg: p.page, ms: 0, end: false, t: now };
+  const v = wirdSeen(p.page); if (!v) return;
+  wView.ms += dt; if (v.end) wView.end = true;
+  if (wView.ms < W_SEC * 1000 || !wView.end) return;
+  const cb = wirdCur(p)[1]; p.page++; wView = { pg: p.page, ms: 0, end: false, t: now };
+  if (p.page > cb) wirdDone(p);
+  else { store.set("khatma", p); renderWird(); if (p.page === cb) toast(LW("فاضلك صفحة واحدة في وردك 🌿", "One page left in your wird 🌿")); }
+}
+setInterval(wirdTick, 1000);
 function wirdNo() { const p = wirdPlan(); if (!p || p.fin) return; p.no = wirdToday(); store.set("khatma", p); renderWird(); toast(LW("ولا يهمك، وردك مستنيك لما تقدر 🌿", "No worries, your wird will be waiting 🌿")); }
 async function wirdRead() {
   const p = wirdPlan(); if (!p) return;
   try { await loadMData(); } catch (e) { toast(LW("محتاج نت أول مرة عشان نعرف صفحات المصحف", "You need internet the first time to load the mushaf pages")); return; }
-  const [a] = wirdRange(p), g = Math.max(0, MD.ap.indexOf(a)), [s, x] = ayahOf(g);
+  const g = Math.max(0, MD.ap.indexOf(Math.min(p.page, WP))), [s, x] = ayahOf(g); // من الصفحة اللي وقفت عندها
   go("quran"); openSurah(s, x);
 }
 function wirdSet(days) {
   const p = wirdPlan(); let np;
-  if (p && !p.fin) np = { ...p, days, k: Math.min(days - 1, Math.round((p.page - 1) * days / WP)) }; // غيّر المدة: نفس الصفحة، والباقي يتقسّم على الأيام الباقية
+  if (p && !p.fin) np = { ...p, days, cur: null, k: Math.min(days - 1, Math.round((p.page - 1) * days / WP)) }; // غيّر المدة: نفس الصفحة، والباقي يتقسّم على الأيام الباقية
   else np = { days, k: 0, page: 1, start: wirdToday(), last: null, streak: 0 };
   store.set("khatma", np); $("#wirdPick").hidden = true; renderWird(); wirdResched(); wirdPushNow();
   const n = WPLANS.find((x) => x[0] === days);
@@ -2866,12 +2898,14 @@ function renderWird() {
   }
   const done = p.last === t, away = !done && (p.last ?? p.start) <= t - 3;
   T.textContent = done ? LW("قريت وردك النهارده، تقبّل الله 🌿", "You read today's wird, may Allah accept it 🌿") : away ? LW("وحشتنا 🤍 وردك مستنيك", "We miss you 🤍 Your wird is waiting") : LW("وردك النهارده", "Today's wird");
-  S.textContent = (done ? LW("الورد الجاي: ", "Next wird: ") : "") + wirdDesc(p);
+  const [ca, cb] = wirdCur(p), got = p.page - ca, half = got > 0;
+  S.textContent = (done && !half ? LW("الورد الجاي: ", "Next wird: ") : half ? LW(`قريت ${pagesTxt(got)} من ${pagesTxt(cb - ca + 1)} · كمّل: `, `Read ${pagesTxt(got)} of ${pagesTxt(cb - ca + 1)} · Continue: `) : "") + wirdDesc(p);
   bar.hidden = false; bar.firstElementChild.style.width = ((p.page - 1) / WP * 100).toFixed(1) + "%";
   const st = p.last != null && p.last >= t - 1 ? p.streak || 0 : 0;
-  info.hidden = false; info.textContent = LW(`خلّصت ${ar(p.k)} من ${ar(p.days)} ورد`, `${ar(p.k)} of ${ar(p.days)} done`) + (st > 1 ? LW(` · 🔥 ${ar(st)} أيام ورا بعض`, ` · 🔥 ${ar(st)} days in a row`) : "");
-  btns.innerHTML = `<button class="btn" id="wirdRead" style="flex:1">${done ? LW("اقرأ ورد كمان", "Read another") : LW("اقرأ وردك", "Read your wird")}</button><button class="btn ghost" id="wirdYes" style="flex:1">${done ? LW("قريته كمان ✓", "Read it too ✓") : LW("قريته ✓", "I read it ✓")}</button>`;
-  $("#wirdRead").addEventListener("click", wirdRead); $("#wirdYes").addEventListener("click", wirdYes);
+  info.hidden = false; info.textContent = LW(`وصلت لصفحة ${ar(Math.min(p.page, WP))} · خلّصت ${ar(p.k)} من ${ar(p.days)} ورد`, `You're at page ${ar(Math.min(p.page, WP))} · ${ar(p.k)} of ${ar(p.days)} done`) + (st > 1 ? LW(` · 🔥 ${ar(st)} أيام ورا بعض`, ` · 🔥 ${ar(st)} days in a row`) : "")
+    + LW(" · كل صفحة بتتسجّل لوحدها لما تقراها في طُوبَى", " · Each page is saved as you read it in Tuba");
+  btns.innerHTML = `<button class="btn" id="wirdRead" style="flex:1">${half ? LW(`كمّل من صفحة ${ar(p.page)}`, `Continue from page ${ar(p.page)}`) : done ? LW("اقرأ ورد كمان", "Read another") : LW("اقرأ وردك", "Read your wird")}</button>`;
+  $("#wirdRead").addEventListener("click", wirdRead);
   if (!MD && !wirdMDTry) { wirdMDTry = true; loadMData().then(renderWird).catch(() => {}); } // عشان نكتب الورد بيبدأ من أنهي سورة وآية
 }
 function renderWirdSet() {
