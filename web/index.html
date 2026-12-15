@@ -26,7 +26,7 @@
       }).catch(function () {}).then(function () { location.replace(location.pathname + location.search); });
       return;
     }
-    var nat = !!window.Capacitor || /Electron/i.test(navigator.userAgent) || navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+    var nat = !!window.Capacitor || /Android.*; wv\)/.test(navigator.userAgent) || /Electron/i.test(navigator.userAgent) || navigator.standalone || matchMedia("(display-mode: standalone)").matches;
     var exp = /[?&]export\b/.test(location.search);
     // نسخة البرنامج الجديدة على العنوان الجديد: أول مرة تفتح، تجيب البيانات من العنوان القديم
     if (location.hostname === "tuba-app.github.io" && (window.Capacitor || /Electron/i.test(navigator.userAgent)) && !localStorage.getItem("tuba:movedIn") && !localStorage.getItem("tuba:pulledOld")) {
@@ -1289,7 +1289,7 @@ let qadaBack = null;
 // ---------- تطبيق الأندرويد في الرئيسية: تحديث للي عنده نسخة قديمة، أو تنزيل للي فاتح من المتصفح ----------
 setTimeout(function apkCard() {
   const nat = !!LN(), old = nat && !(window.Capacitor.Plugins && window.Capacitor.Plugins.KeepAlive);
-  const web = !nat && ANDROID && /^https?:/.test(location.protocol) && location.hostname !== "claude.ai";
+  const web = !nat && ANDROID && !/; wv\)/.test(navigator.userAgent) && /^https?:/.test(location.protocol) && location.hostname !== "claude.ai";
   const key = old ? "apkUpd1" : "apkWeb";
   if (!(old || web) || store.get(key, 0)) return;
   $("#apkT").textContent = old ? "فيه نسخة جديدة من تطبيق طُوبَى" : "نزّل تطبيق طُوبَى للأندرويد";
@@ -2906,6 +2906,8 @@ if (DESKTOP) setInterval(scheduleDesktop, 6 * 36e5);
 // ---------- الآيفون والأندرويد (من المتصفح): الأذان عن طريق تطبيق ntfy المجاني ----------
 // نسخة الأندرويد المتنزّلة (APK) بتأذّن لوحدها، فدي للي فاتح طُوبَى من المتصفح أو من الشاشة الرئيسية
 const ANDROID = /Android/i.test(navigator.userAgent);
+// جوه تطبيق الأندرويد المتسطّب (WebView): حتى لو جسر Capacitor ماتحمّلش، ده مش متصفح، فمانطلبش منه ينزّل التطبيق تاني
+const IN_APK = ANDROID && /; wv\)/.test(navigator.userAgent);
 const NTFY_APP = IOS ? "https://apps.apple.com/app/ntfy/id1625396347" : "https://play.google.com/store/apps/details?id=io.heckel.ntfy";
 const ntfyPhone = () => (IOS || ANDROID) && !LN();
 function ntfyTopic() {
@@ -2960,7 +2962,7 @@ function renderNtfy() {
       <a class="btn ghost" href="${NTFY_APP}" target="_blank" rel="noopener">نزّل ntfy</a>
       <button class="btn" id="nfDone">خلّصت، ابعتلي تنبيه تجربة</button>
       <button class="btn ghost" id="nfNonos">Nono's World بيأذّنلي، مش محتاج</button>
-      ${ANDROID ? `<a class="btn ghost" href="../#download">أو نزّل نسخة الأندرويد</a>` : ""}`;
+      ${ANDROID && !IN_APK ? `<a class="btn ghost" href="../#download">أو نزّل نسخة الأندرويد</a>` : ""}`;
     $("#nfCopy").onclick = async () => { try { await navigator.clipboard.writeText(topic); toast("اتنسخ"); } catch (e) { toast(topic); } };
     $("#nfNonos").onclick = () => { store.set("nonosHandles", true); renderNtfy(); };
     $("#nfDone").onclick = async () => {
@@ -3007,7 +3009,7 @@ async function renderNotif() {
   }
   if (!ln) {
     $("#notifTxt").textContent = "تنبيهات الأذان والتطبيق مقفول موجودة في نسخة الأندرويد والويندوز.";
-    $("#getApk").hidden = !/^https?:/.test(location.protocol) || location.hostname === "claude.ai";
+    $("#getApk").hidden = IN_APK || !/^https?:/.test(location.protocol) || location.hostname === "claude.ai";
     return;
   }
   $("#notifToggle").hidden = false;
@@ -3537,7 +3539,14 @@ renderNotif(); scheduleAdhan(); renderFast(); scheduleFast(); renderExtra(); sch
 go((location.hash || "#home").slice(1));
 // الشرح العام اتشال، شرح كل صفحة بيكفي
 window.addEventListener("hashchange", () => go(location.hash.slice(1)));
-if ("serviceWorker" in navigator) { window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {})); }
+// جوه تطبيق الأندرويد مفيش service worker: لو هو اللي فتح الصفحة، أندرويد مابيحطّش جسر التطبيق فيها، فالتطبيق يفتكر نفسه متصفح
+// (يطلب تنزيل الأندرويد تاني، والأذان والتلاوة والشاشة مطفية مايشتغلوش). نشيله لو كان اتسجّل قبل كده ونفتح من جديد مرة واحدة.
+if ("serviceWorker" in navigator) {
+  if (/Android.*; wv\)/.test(navigator.userAgent)) navigator.serviceWorker.getRegistrations().then((rs) => {
+    if (!rs.length) return; Promise.all(rs.map((r) => r.unregister())).then(() => { if (!sessionStorage.getItem("swGone")) { sessionStorage.setItem("swGone", "1"); location.reload(); } });
+  }).catch(() => {});
+  else window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+}
 </script>
 </body>
 </html>
